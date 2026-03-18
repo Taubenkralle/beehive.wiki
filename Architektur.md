@@ -6,16 +6,18 @@
 
 ```
 src/
-  main.c                    ← Einstiegspunkt, Spielschleife, Eingabe
+  main.c                    ← Einstiegspunkt, Standort-Auswahl, Spielschleife
   kern/                     ← Kern-Datentypen (nur Header, keine Logik)
     spielzustand.h          ← Master-Spielzustand-Struct + Fensterkonstanten
+    standort.h              ← StandortTyp-Enum, StandortInfo-Struct (Presets)
     zelle.h                 ← ZellenTyp-Enum + Zelle-Struct
     biene.h                 ← BienZustand, BienRolle, BienBewegung, Biene-Struct
     auftrag.h               ← AuftragsTyp-Enum + Auftrag-Struct
     trachtquelle.h          ← TrachtTyp-Enum + Trachtquelle-Struct
   szenen/                   ← Ansichts-Renderer (lesen Simulationszustand, zeichnen ihn)
     bienenstock.h/.c        ← ANSICHT_STOCK: Querschnitt des Stocks
-    wiese.h/.c              ← ANSICHT_WIESE: Wiese von oben
+    garten.h/.c             ← ANSICHT_GARTEN: Stadtdach/Wald, Flugbienen, Tageszeit-Himmel
+    standortauswahl.h/.c    ← Vorspiel-Screen: animierte Karten, Wabenmuster-BG
   sim/                      ← Simulationsmodule (gesamte Logik hier)
     pheromon.h/.c           ← Pheromonfelder: Diffusion + Zerfall
     haushalt.h/.c           ← Reine Physikformeln (kein Zustand)
@@ -24,9 +26,9 @@ src/
     sim_welt.h/.c           ← Außenwelt: Wetter, Trachtquellen
     pfad_stock.h/.c         ← Indoor-Flowfields (5 Zonen)
     pfad_welt.h/.c          ← Outdoor-Flowfields (pro Quelle + Heimweg)
+    speicher.h/.c           ← Spielstand speichern/laden (binäres Format)
 memory/                     ← Claude-Session-Memory (keine Spieldaten)
 assets/                     ← Texturen, Sounds, Fonts (noch leer)
-wiki/                       ← Diese Dokumentation
 Makefile
 CLAUDE.md
 ```
@@ -39,9 +41,10 @@ Alles lebt in einem `static Spielzustand spiel` in `main.c`. Keine dynamische Sp
 
 ```c
 typedef struct {
-    // Ansicht
-    Ansicht ansicht;           // ANSICHT_STOCK oder ANSICHT_WIESE
-    float   zeit;              // Verstrichene Zeit in Sekunden
+    // Ansicht + Standort
+    Ansicht     ansicht;           // ANSICHT_STOCK oder ANSICHT_GARTEN
+    StandortTyp standort;          // Gewählter Standort (beim Start festgelegt)
+    float       zeit;              // Verstrichene Zeit in Sekunden
 
     // Ressourcen (echte physikalische Einheiten)
     float honig_reif_g;        // Reifer Honig (Gramm)
@@ -59,13 +62,13 @@ typedef struct {
 
     // Wetter
     float tageszeit;           // 0,0 = Mitternacht, 0,5 = Mittag, 1,0 = Mitternacht
-    float aussentemp_c;        // Außentemperatur
-    float wind_staerke;        // 0,0 (windstill) bis 1,0 (Sturm)
-    bool  regen;               // Regen blockiert alle Ausflüge
+    float aussentemp_c;
+    float wind_staerke;        // 0,0–1,0
+    bool  regen;
     float wetter_timer;
-    bool  flug_gesperrt;       // Berechnet aus Wetter; wird von agent_biene.c gelesen
+    bool  flug_gesperrt;       // wird von agent_biene.c gelesen
 
-    // Flache Simulations-Arrays
+    // Flache Simulations-Arrays (cache-freundlich, kein malloc)
     Biene        bienen[1000];
     Zelle        zellen[578];
     Auftrag      auftraege[256];
@@ -76,43 +79,40 @@ typedef struct {
     PheromonFeld pheromonfelder[3];
     bool         pheromon_debug;
 
-    // Legacy-HUD-Felder
+    // Legacy-HUD-Felder (bis Phase 8 Integration)
     int   volksgroesse;
-    float honig, pollen;       // 0,0–1,0 normiert, wird synchron gehalten
+    float honig, pollen;
 } Spielzustand;
 ```
 
-**Warum `static`?** Der Struct ist über 300 KB groß. Stack-Allokation würde überlaufen. Heap-Allokation würde überall einen Zeiger erfordern. `static` gibt eine feste Adresse, wird null-initialisiert, keine Fragmentierung.
+**Warum `static`?** Der Struct ist über 300 KB groß — zu viel für den Stack. `static` gibt eine feste Adresse, null-initialisiert, keine Fragmentierung.
 
 ---
 
-## Spielschleifen-Reihenfolge
+## Programmstart — Ablauf
 
 ```
-Startup:
-  bienenstock_init   → 578 Hexgitterzellen in spiel->zellen[] füllen
-  wiese_init         → Dekorative Blumen, Bäume, Wiesenbienen platzieren
-  pheromon_init      → Alle drei 128×72-Felder auf null setzen
-  haushalt_selbsttest → Physikformeln per Assertion verifizieren
-  welt_init          → 4 Trachtquellen platzieren, Startzeit setzen
-  stock_init         → Ressourcen setzen, Brut zählen, 10 Startbienen erzeugen
-  pfad_stock_init    → BFS für 5 Indoor-Flowfields berechnen
-  pfad_welt_init     → BFS für Outdoor-Flowfields pro Quelle berechnen
+1. Spielstand laden versuchen (beehive.sav)
+   → erfolgreich: Standort kommt aus dem Save, Auswahl überspringen
+   → kein Save: Standort-Auswahl anzeigen (← → ENTER)
 
-Pro Frame (60 FPS Ziel):
-  1. Eingabe verarbeiten (TAB, P, LMB, S)
-  2. welt_aktualisieren        → Zeit vorrücken, Wetter, Quellen nachfüllen
-  3. pheromon_aktualisieren    → Diffusions- und Zerfallsschritt
-  4. alle_bienen_aktualisieren → KI für alle aktiven Bienen ausführen
-  5. stock_aktualisieren       → Brut, Thermoregulation, Nektar, Auftragsqueue
-  6. [Szene aktualisieren]     → bienenstock_aktualisieren oder wiese_aktualisieren
-  7. BeginDrawing()
-  8. [Szene zeichnen]          → bienenstock_zeichnen oder wiese_zeichnen
-  9. [Pheromon-Overlay]        → wenn pheromon_debug aktiv
-  10. EndDrawing()
+2. Nach Standort-Wahl:
+   bienenstock_init   → 578 Hexgitterzellen füllen
+   garten_init        → Dach-/Wald-Deko platzieren, 22 Flugbienen initialisieren
+   pheromon_init      → 3 × 128×72-Felder auf null
+   haushalt_selbsttest → Physikformeln per assert() prüfen
+   welt_init          → 4 Trachtquellen, Startzeit 06:00
+   stock_init         → Ressourcen, 10 Startbienen
+   pfad_stock_init    → BFS für 5 Indoor-Zonen
+   pfad_welt_init     → BFS pro Trachtquelle
+
+3. Hauptschleife (60 FPS):
+   Eingabe → welt_aktualisieren → pheromon_aktualisieren
+   → alle_bienen_aktualisieren → stock_aktualisieren
+   → [Szene aktualisieren] → BeginDrawing → [Szene zeichnen] → EndDrawing
 ```
 
-**Grundregel:** Renderer lesen `spiel` nur — sie schreiben nie. Die Simulation läuft mit voller Geschwindigkeit unabhängig davon, welche Ansicht gerade aktiv ist.
+**Grundregel:** Renderer lesen `spiel` nur, schreiben nie. Simulation läuft unabhängig von der aktiven Ansicht.
 
 ---
 
@@ -124,21 +124,20 @@ Pro Frame (60 FPS Ziel):
 Biene bienen[1000];   // NICHT: Biene** bienen; bienen[i] = malloc(sizeof(Biene))
 ```
 
-Alle Bienen liegen in einem zusammenhängenden Speicherblock. Das ist cache-freundlich: Das Iterieren über alle Bienen liest den Speicher linear, was moderne CPUs effizient vorausladen (prefetchen) können.
-
-Tote Bienen haben `aktiv = false`. Ihr Slot wird von der nächsten schlüpfenden Biene wiederverwendet. Kein Freigeben, keine Fragmentierung, kein Zeiger-Jagen.
+Alle Bienen liegen in einem zusammenhängenden Block. Cache-freundlich: lineare Iteration, CPU kann prefetchen. Tote Bienen haben `aktiv = false`, ihr Slot wird wiederverwendet.
 
 ### Eine Datei = Eine Verantwortung
 
-Jede `.c`-Datei besitzt genau einen Zuständigkeitsbereich:
 - `sim_stock.c` — Stocksimulation auf Volksebene
 - `agent_biene.c` — Bienen-KI pro Biene
 - `bienenstock.c` — Rendering der Stock-Ansicht
-- Simulationslogik gehört **nie** in Renderer, Rendering-Code **nie** in die Simulation
+- `garten.c` — Rendering der Garten-Ansicht
+
+Simulationslogik gehört **nie** in Renderer, Rendering-Code **nie** in die Simulation.
 
 ### Header zuerst
 
-Jede `.h`-Datei definiert die vollständige öffentliche API, bevor die `.c`-Datei geschrieben wird. Das erzwingt klares Interface-Design und macht das gesamte Projekt allein durch die Header verständlich.
+Jede `.h`-Datei definiert die vollständige öffentliche API, bevor die `.c`-Datei geschrieben wird.
 
 ---
 
@@ -155,29 +154,27 @@ Gitter-Start:                     (162, 72)
 Gittergröße:                      34 Spalten × 17 Zeilen = 578 Zellen
 ```
 
-Zellen-Index-Formel: `index = zeile × HEX_SPALTEN + spalte`
+Zellen-Index: `index = zeile × HEX_SPALTEN + spalte`
 
-Der Zellentyp wird per Abstand von der Mitte bestimmt (`berechne_zellentyp`):
+Zellentyp nach Abstand von der Mitte:
 
-| Abstand von der Mitte | Zone |
-|-----------------------|------|
-| < 18 % des Radius | Brut-Eier (innerer Kern) |
-| 18–50 % | Brut-Larven + etwas Pollen |
+| Abstand | Zone |
+|---------|------|
+| < 18 % | Brut-Eier (innerer Kern) |
+| 18–50 % | Brut-Larven + Pollen |
 | 50–80 % | Honig + Pollen |
-| > 80 % | Honig + Leer (äußerer Ring) |
-
-Mit deterministischem Rauschen pro Zelle für natürliche Variation.
+| > 80 % | Honig + Leer |
 
 ---
 
 ## Build
 
 ```bash
-make        # nur kompilieren → ./beehive
+make        # kompilieren → ./beehive
 make run    # kompilieren + starten
-make clean  # .o-Dateien und Binary löschen
+make clean  # .o-Dateien + Binary löschen
 ```
 
 Compiler: `gcc -Wall -O2`
-Abhängigkeiten: raylib 5.5 (via Homebrew unter `/opt/homebrew`)
-Plattform: macOS (Apple Silicon M2, OpenGL 4.1 Metal)
+Abhängigkeiten: raylib 5.5 (Homebrew, `/opt/homebrew`)
+Plattform: macOS Apple Silicon (OpenGL 4.1 Metal)

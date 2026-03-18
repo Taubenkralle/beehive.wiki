@@ -1,6 +1,6 @@
 # Außenwelt & Wetter
 
-Die Wiesen-Ansicht simuliert die Umgebung rund um den Stock — Trachtquellen, Tageszeit, Temperatur, Wind und Regen.
+Die Garten-Ansicht simuliert die Umgebung rund um den Stock — Trachtquellen, Tageszeit, Temperatur, Wind und Regen. Wie sie visuell aussieht hängt vom Standort ab; die Simulationslogik hier gilt für alle Standorte gleich. Mehr zum Standort-System: [Standorte & Garten-View](Standorte).
 
 ---
 
