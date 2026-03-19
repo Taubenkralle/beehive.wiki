@@ -42,6 +42,26 @@ Kommt seltener als der Waschbär, nimmt dafür 60–90 % auf einmal. Kann Waben 
 
 ---
 
+## Honig-Dieb — Verhalten im Detail (implementiert)
+
+Der Dieb folgt einer einfachen Zustandsmaschine:
+
+```
+WARTET → KOMMT → KLAUT → GEHT → (zurück zu WARTET)
+```
+
+| Standort | Dieb | Wartezeit | Klauprozent | Besonderheit |
+|----------|------|-----------|-------------|--------------|
+| Stadtdach | Waschbär | 40–80 s | 20–40 % | Kommt nur nachts |
+| Wald | Bär | 90–200 s | 60–90 % | Kommt bei trockenem Wetter |
+
+**Während `KLAUT`** wird der Honig gleichmäßig über die Verweildauer abgezogen. Die Bienen verstecken dabei einen Teil:
+
+- Waschbär: ~30 % des gestohlenen Honigs wird versteckt
+- Bär: ~15 % (kommt zu schnell)
+
+Versteckter Honig konvertiert direkt in MCP (0,8 MCP pro Gramm).
+
 ## Honig-Fluss und Mind Control Points (geplant)
 
 Der Kern des Spielgefühls:
