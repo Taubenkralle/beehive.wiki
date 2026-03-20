@@ -86,18 +86,56 @@ Die Bienen "flüstern" dem Dieb ins Ohr — bringen ihn dazu, Dinge zu bauen, di
 
 ---
 
-## Shop-System (geplant)
+## Shop-System (implementiert — Phase 11C)
 
-Jeder Dieb hat seinen eigenen Shop mit standort-spezifischen Items. Items kauft man mit MCP und zieht sie per Maus in die Außenansicht (Sims-Mechanik, Snap-to-Grid optional).
+Jeder Standort hat einen eigenen Shop mit 5 Items. Man öffnet ihn mit **B**, klickt ein Item an und platziert es per Linksklick im Garten. **ESC** bricht den Drag ab.
 
-Items haben spielmechanische Effekte:
+### Stadtdach-Katalog
 
-| Item-Typ | Effekt |
-|----------|--------|
-| Blumenbeete / Obstbäume | Erhöhen Nektar-/Pollenertrag |
-| Wasserstelle / Teich | Verbessern Thermoregulation |
-| Sonnenschutz / Hecke | Reduzieren Bedrohungslevel |
-| Dekorations-Items | Erhöhen Happiness → schnelleres Wachstum |
+| Item | MCP | Effekt |
+|------|-----|--------|
+| Lavendel-Beet | 50 | +20% Nektar-Regeneration |
+| Obstbaum | 120 | +15% Nektar & +15% Pollen |
+| Wassertrog | 70 | +40% Wasser-Regeneration |
+| Dachhecke | 90 | Waschbär kommt 25% seltener |
+| Blühstreifen | 60 | +25% Pollen-Regeneration |
+
+### Wald-Katalog
+
+| Item | MCP | Effekt |
+|------|-----|--------|
+| Wildblumen | 50 | +25% Nektar-Regeneration |
+| Moosquelle | 70 | +50% Wasser-Regeneration |
+| Baumstumpf | 100 | Bär kommt 20% seltener |
+| Brombeerhecke | 65 | +20% Pollen-Regeneration |
+| Lichtung | 150 | +30% Nektar & +15% Pollen |
+
+### Mechanik
+
+Platzierte Objekte werden in `spiel->garten_objekte[]` gespeichert. Jedes Tick berechnet `garten_shop_effekte()` die Gesamt-Boni und schreibt sie in vier Felder des Spielzustands:
+
+```c
+spiel->shop_nektar_bonus        // Additive auf Nektar-Regeneration
+spiel->shop_pollen_bonus        // Additive auf Pollen-Regeneration
+spiel->shop_wasser_bonus        // Additive auf Wasser-Regeneration
+spiel->shop_dieb_verlangsamung  // Verlängert Wartezeit des Diebs
+```
+
+`trachtquelle_aktualisieren()` in `sim_welt.c` nutzt diese Werte:
+
+```c
+float rate = q->regeneration_g_s
+             * tageszeit_faktor * temp_faktor * regen_faktor * wind_faktor
+             * (1.0f + shop_bonus);
+```
+
+Der Dieb bekommt die Verlangsamung beim Zurücksetzen seines Timers:
+
+```c
+dieb->warte_timer = naechste_wartezeit(s) * (1.0f + spiel->shop_dieb_verlangsamung);
+```
+
+Boni von mehreren platzierten Items desselben Typs stapeln sich additiv — zwei Lavendel-Beete ergeben +40% Nektar.
 
 ---
 

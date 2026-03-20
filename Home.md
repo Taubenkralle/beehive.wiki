@@ -51,9 +51,12 @@ Beim ersten Start erscheint ein Auswahlscreen mit je einer Karte pro Standort. M
 | TAB | Zwischen Stock- und Garten-Ansicht wechseln |
 | ← / → | Standort-Auswahl navigieren (nur im Auswahlscreen) |
 | ENTER | Standort bestätigen (nur im Auswahlscreen) |
+| **B** | Shop-Panel in der Garten-Ansicht öffnen/schließen |
+| **LMB** (im Shop) | Item auswählen → Drag starten |
+| **LMB** (im Garten) | Drag-Item platzieren (kostet MCP) |
+| **ESC** (beim Drag) | Drag abbrechen |
 | P | Pheromon-Debug-Overlay ein/ausschalten |
 | LMB | Alarmpheromon an Mausposition setzen (Debug) |
 | S (gehalten) | Spurpheromon an Mausposition setzen (Debug) |
 | F5 | Spielstand speichern |
 | F9 | Spielstand laden |
-| ESC | Beenden |

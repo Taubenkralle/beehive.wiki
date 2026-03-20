@@ -10,23 +10,27 @@ src/
   kern/                     ← Kern-Datentypen (nur Header, keine Logik)
     spielzustand.h          ← Master-Spielzustand-Struct + Fensterkonstanten
     standort.h              ← StandortTyp-Enum, StandortInfo-Struct (Presets)
+    dieb.h                  ← HonigDiebPhase-Enum + HonigDieb-Struct (data-only)
+    garten_objekt.h         ← GartenObjektTyp-Enum + GartenObjekt-Struct (max 48)
     zelle.h                 ← ZellenTyp-Enum + Zelle-Struct
     biene.h                 ← BienZustand, BienRolle, BienBewegung, Biene-Struct
     auftrag.h               ← AuftragsTyp-Enum + Auftrag-Struct
     trachtquelle.h          ← TrachtTyp-Enum + Trachtquelle-Struct
   szenen/                   ← Ansichts-Renderer (lesen Simulationszustand, zeichnen ihn)
     bienenstock.h/.c        ← ANSICHT_STOCK: Querschnitt des Stocks
-    garten.h/.c             ← ANSICHT_GARTEN: Stadtdach/Wald, Flugbienen, Tageszeit-Himmel
+    garten.h/.c             ← ANSICHT_GARTEN: Stadtdach/Wald, Shop-Panel, Drag-and-Drop
     standortauswahl.h/.c    ← Vorspiel-Screen: animierte Karten, Wabenmuster-BG
   sim/                      ← Simulationsmodule (gesamte Logik hier)
     pheromon.h/.c           ← Pheromonfelder: Diffusion + Zerfall
     haushalt.h/.c           ← Reine Physikformeln (kein Zustand)
     agent_biene.h/.c        ← Bienen-KI: Wahrnehmen → Entscheiden → Handeln → Kosten
     sim_stock.h/.c          ← Stocksimulation auf Volksebene
-    sim_welt.h/.c           ← Außenwelt: Wetter, Trachtquellen
+    sim_welt.h/.c           ← Außenwelt: Wetter, Trachtquellen (nutzt shop_*_bonus)
     pfad_stock.h/.c         ← Indoor-Flowfields (5 Zonen)
     pfad_welt.h/.c          ← Outdoor-Flowfields (pro Quelle + Heimweg)
     speicher.h/.c           ← Spielstand speichern/laden (binäres Format)
+    honig_dieb.h/.c         ← Dieb-KI: WARTET→KOMMT→KLAUT→GEHT, MCP-Gutschrift
+    garten_shop.h/.c        ← Shop-Katalog, Kauf, Boni-Berechnung
 memory/                     ← Claude-Session-Memory (keine Spieldaten)
 assets/                     ← Texturen, Sounds, Fonts (noch leer)
 Makefile
@@ -79,7 +83,22 @@ typedef struct {
     PheromonFeld pheromonfelder[3];
     bool         pheromon_debug;
 
-    // Legacy-HUD-Felder (bis Phase 8 Integration)
+    // Honig-Dieb + Mind-Control-Wirtschaft
+    HonigDieb honig_dieb;
+    float     versteckter_honig_g;
+    float     mind_control_punkte;
+
+    // Platzierte Garten-Objekte (gekauft via Shop)
+    GartenObjekt garten_objekte[48];
+    int          garten_objekte_anzahl;
+
+    // Shop-Boni (jedes Tick neu berechnet von garten_shop_effekte)
+    float shop_nektar_bonus;
+    float shop_pollen_bonus;
+    float shop_wasser_bonus;
+    float shop_dieb_verlangsamung;
+
+    // Legacy-HUD-Felder
     int   volksgroesse;
     float honig, pollen;
 } Spielzustand;
@@ -107,7 +126,8 @@ typedef struct {
    pfad_welt_init     → BFS pro Trachtquelle
 
 3. Hauptschleife (60 FPS):
-   Eingabe → welt_aktualisieren → pheromon_aktualisieren
+   Eingabe → garten_shop_effekte → honig_dieb_aktualisieren
+   → welt_aktualisieren → pheromon_aktualisieren
    → alle_bienen_aktualisieren → stock_aktualisieren
    → [Szene aktualisieren] → BeginDrawing → [Szene zeichnen] → EndDrawing
 ```
